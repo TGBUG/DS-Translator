@@ -36,17 +36,23 @@ export interface LayoutRect {
   height: number
 }
 
+/** The neutral value of the overlay font control. */
+export const FONT_SCALE_BASE = 15
+/** Never render translated text smaller than this, regardless of the control. */
+export const FONT_SIZE_FLOOR = 8
+
 /**
  * Decide a readable type size for a translated block. The old Glance shrank
  * text until it fit inside the original text box, which made long translations
- * unreadable. Here the original box height only sets the preferred size; the
- * result never drops below minFont, and the card is allowed to grow.
+ * unreadable. Here the original box height sets the preferred size, then the
+ * user's font scale (1 = neutral) is applied to every block; the card is
+ * allowed to grow and never drops below FONT_SIZE_FLOOR.
  */
 export function computeBlockMetrics(
   block: OcrBlock,
   imageWidth: number,
   imageHeight: number,
-  minFont: number,
+  fontScale = 1,
   minCardWidth = 96
 ): BlockMetrics {
   const sx = imageWidth / 1000
@@ -68,7 +74,8 @@ export function computeBlockMetrics(
   const titleCap = 40
   const bodyCap = 30
   const cap = block.kind === 'title' || block.kind === 'heading' ? titleCap : bodyCap
-  const fontSize = Math.max(minFont, Math.min(Math.max(originalHeight * 0.82, minFont), cap))
+  const baseFontSize = Math.max(FONT_SCALE_BASE, Math.min(originalHeight * 0.82, cap))
+  const fontSize = Math.max(FONT_SIZE_FLOOR, baseFontSize * fontScale)
 
   // A narrow button label can hold a much longer translation. Expand the card
   // sideways to a readable minimum, then keep it inside the image bounds.

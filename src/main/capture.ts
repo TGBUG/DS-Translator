@@ -3,10 +3,12 @@ import type { Display, NativeImage } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { CaptureMode, OverlayPayload, SelectionPayload } from '../shared/types'
+import { offscreenBounds, selectionToImageRect } from '../shared/display'
 import { withTimeout } from '../shared/timeout'
 import { loadView } from './windows'
 
 const CAPTURE_SOURCE_TIMEOUT_MS = 10_000
+const PREVIEW_JPEG_QUALITY = 80
 
 export interface CaptureSelection {
   mode: CaptureMode
@@ -24,6 +26,8 @@ interface ActiveCapture {
   id: string
   mode: CaptureMode
   display: Display
+  /** Full-resolution screenshot; the selection crop is made from this in main. */
+  image: NativeImage | null
   dataUrl: string
   imageWidth: number
   imageHeight: number
@@ -97,6 +101,7 @@ export class CaptureManager {
       id: captureId,
       mode,
       display,
+      image: null,
       dataUrl: '',
       imageWidth: 0,
       imageHeight: 0,
@@ -140,10 +145,24 @@ export class CaptureManager {
       if (!source || source.thumbnail.isEmpty()) throw new Error('没有获取到屏幕画面')
       const thumbnail: NativeImage = source.thumbnail
       const imageSize = thumbnail.getSize()
-      capture.dataUrl = thumbnail.toDataURL()
+      capture.image = thumbnail
       capture.imageWidth = imageSize.width
       capture.imageHeight = imageSize.height
+      // A JPEG preview is an order of magnitude cheaper to encode and ship than
+      // the full-resolution PNG+base64 (especially at 4K). Selection coordinates
+      // still map against the original image in main, so the OCR crop stays a
+      // lossless full-resolution PNG.
+      const preview = thumbnail.toJPEG(PREVIEW_JPEG_QUALITY)
+      if (preview.length === 0) throw new Error('生成截图预览失败')
+      capture.dataUrl = 'data:image/jpeg;base64,' + preview.toString('base64')
       capture.resolveData()
+      // Windows blocks requestAnimationFrame for hidden windows even with
+      // backgroundThrottling:false (electron/electron#31016), so the overlay's
+      // decode + double-rAF handshake would still wait for the fallback. Keep
+      // the finished window off-screen for a moment instead: it renders while
+      // nobody sees it, and overlayReady moves it onto the display. Only done
+      // after the screenshot has been taken.
+      this.warmOverlay(capture)
     } catch (error) {
       // A cancelled capture settles first; its window is already destroyed and
       // the late screenshot result must not surface as a user-visible error.
@@ -215,6 +234,19 @@ export class CaptureManager {
     return win
   }
 
+  private warmOverlay(capture: ActiveCapture): void {
+    // The stage is needed on Windows. The env hook lets the e2e suite exercise
+    // the same off-screen show/hide/move path on Linux Xvfb.
+    if (process.platform !== 'win32' && process.env.DS_TRANSLATOR_FORCE_OFFSCREEN_WARM !== '1') return
+    const win = capture.windows.get(capture.display.id)
+    if (!win || win.isDestroyed() || win.isVisible()) return
+    // Move the window outside every display while it produces its first
+    // frames. Mouse events are ignored until it has been revealed.
+    win.setBounds(offscreenBounds(screen.getAllDisplays(), capture.display.bounds))
+    win.setIgnoreMouseEvents(true)
+    win.showInactive()
+  }
+
   private showOverlay(capture: ActiveCapture): void {
     if (capture.fallbackTimer) {
       clearTimeout(capture.fallbackTimer)
@@ -222,9 +254,11 @@ export class CaptureManager {
     }
     const win = capture.windows.get(capture.display.id)
     if (!win || win.isDestroyed()) return
+    const wasVisible = win.isVisible()
     win.setBounds(capture.display.bounds)
     win.setAlwaysOnTop(true, 'screen-saver')
-    win.show()
+    if (!wasVisible) win.show()
+    win.setIgnoreMouseEvents(false)
     win.focus()
     // Re-assert the level after showing: on Windows, taskbar/start-menu
     // activation can knock it back down to the floating level.
@@ -271,21 +305,41 @@ export class CaptureManager {
     return { mode: capture.mode, window: win }
   }
 
+  /** Crop the original full-resolution screenshot for either action. */
+  cropSelection(payload: SelectionPayload): { png: Buffer; width: number; height: number } | null {
+    const capture = this.active
+    if (!capture || capture.id !== payload.captureId || capture.display.id !== payload.displayId) return null
+    if (!capture.image) return null
+    if (!(payload.rect.width >= 4 && payload.rect.height >= 4)) return null
+    const imageRect = selectionToImageRect(
+      payload.rect,
+      payload.viewport,
+      capture.imageWidth,
+      capture.imageHeight
+    )
+    if (imageRect.width < 1 || imageRect.height < 1) return null
+    const crop = capture.image.crop(imageRect)
+    const size = crop.getSize()
+    if (!size.width || !size.height) return null
+    const png = crop.toPNG()
+    if (png.length === 0) return null
+    return { png, width: size.width, height: size.height }
+  }
+
   select(payload: SelectionPayload): void {
     const capture = this.active
     if (!capture || capture.id !== payload.captureId || capture.display.id !== payload.displayId) return
     // Translation stays inside the capture window and starts a session through
     // its own IPC channel. Only screenshot-copy settles the capture here.
     if (capture.mode !== 'copy') return
-    const png = Buffer.from(payload.png)
-    if (png.length === 0) return
-    if (!(payload.rect.width >= 4 && payload.rect.height >= 4)) return
+    const crop = this.cropSelection(payload)
+    if (!crop) return
     this.settle(capture, {
       mode: capture.mode,
       captureId: capture.id,
-      png,
-      pngWidth: Math.max(1, Math.round(payload.pngWidth)),
-      pngHeight: Math.max(1, Math.round(payload.pngHeight)),
+      png: crop.png,
+      pngWidth: crop.width,
+      pngHeight: crop.height,
       display: capture.display,
       rect: payload.rect,
       viewport: payload.viewport,
@@ -313,6 +367,8 @@ export class CaptureManager {
       capture.fallbackTimer = null
     }
     this.active = null
+    capture.image = null
+    capture.dataUrl = ''
     for (const win of capture.windows.values()) {
       if (!win.isDestroyed()) win.destroy()
     }

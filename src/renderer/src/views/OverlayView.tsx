@@ -9,6 +9,9 @@ import { growFrame } from '@shared/layout'
 import { SpinnerIcon } from '../components/icons'
 import { InlineTranslation } from './InlineTranslation'
 
+/** Last-resort reveal delay after the screenshot has decoded. */
+const READY_FALLBACK_MS = 250
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
 }
@@ -38,7 +41,6 @@ export function OverlayView() {
   } | null>(null)
   const [showOriginal, setShowOriginal] = useState(false)
   const [inlineHeight, setInlineHeight] = useState(0)
-  const imgRef = useRef<HTMLImageElement>(null)
   const inlineLayerRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ x: number; y: number; pointerId: number } | null>(null)
   const readySent = useRef(false)
@@ -121,76 +123,39 @@ export function OverlayView() {
   }
 
   const finishSelection = (selection: SelectionRect): void => {
-    const payloadMode = payload?.mode === 'translate'
-    const img = imgRef.current
-    if (!img || selection.width < 4 || selection.height < 4) {
+    if (!payload || !loaded || selection.width < 4 || selection.height < 4) {
       setRect(null)
-      return
-    }
-    const naturalWidth = img.naturalWidth
-    const naturalHeight = img.naturalHeight
-    if (!naturalWidth || !naturalHeight) {
-      setRect(null)
-      setFailure('截图尚未加载完成，请重试。')
       return
     }
     const viewport = { width: window.innerWidth, height: window.innerHeight }
-    const sx = clamp(Math.floor((selection.x / viewport.width) * naturalWidth), 0, naturalWidth - 1)
-    const sy = clamp(Math.floor((selection.y / viewport.height) * naturalHeight), 0, naturalHeight - 1)
-    const ex = clamp(Math.ceil(((selection.x + selection.width) / viewport.width) * naturalWidth), sx + 1, naturalWidth)
-    const ey = clamp(Math.ceil(((selection.y + selection.height) / viewport.height) * naturalHeight), sy + 1, naturalHeight)
-    const sw = ex - sx
-    const sh = ey - sy
-
+    const selectionPayload: SelectionPayload = {
+      captureId,
+      displayId,
+      rect: selection,
+      viewport
+    }
     setBusy(true)
-    const canvas = document.createElement('canvas')
-    canvas.width = sw
-    canvas.height = sh
-    const context = canvas.getContext('2d')
-    if (!context) {
-      setBusy(false)
-      setFailure('截图失败：无法创建画布。')
+    if (payload.mode !== 'translate') {
+      // Copy mode: main crops, settles the capture and the window goes away.
+      window.api.selectCapture(selectionPayload)
       return
     }
-    context.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
-    canvas.toBlob((blob) => {
-      if (!blob) {
+    void window.api
+      .startInlineTranslation(selectionPayload)
+      .then((result) => {
+        if (!result.ok || !result.session) {
+          setBusy(false)
+          setFailure(result.error ?? '无法开始截图翻译')
+          return
+        }
         setBusy(false)
-        setFailure('截图失败：无法生成图片。')
-        return
-      }
-      void blob
-        .arrayBuffer()
-        .then(async (buffer) => {
-          const payload: SelectionPayload = {
-            captureId,
-            displayId,
-            rect: selection,
-            viewport,
-            png: new Uint8Array(buffer),
-            pngWidth: sw,
-            pngHeight: sh
-          }
-          if (!payloadMode) {
-            // Copy mode: main settles the capture and the window goes away.
-            window.api.selectCapture(payload)
-            return
-          }
-          const result = await window.api.startInlineTranslation(payload)
-          if (!result.ok || !result.session) {
-            setBusy(false)
-            setFailure(result.error ?? '无法开始截图翻译')
-            return
-          }
-          setBusy(false)
-          setShowOriginal(false)
-          setInline({ sessionId: result.session.id, snapshot: result.session })
-        })
-        .catch((error: unknown) => {
-          setBusy(false)
-          setFailure('截图失败：' + (error instanceof Error ? error.message : String(error)))
-        })
-    }, 'image/png')
+        setShowOriginal(false)
+        setInline({ sessionId: result.session.id, snapshot: result.session })
+      })
+      .catch((error: unknown) => {
+        setBusy(false)
+        setFailure('截图失败：' + (error instanceof Error ? error.message : String(error)))
+      })
   }
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -225,11 +190,17 @@ export function OverlayView() {
       : viewportHeight
   const scrollable = sceneHeight > viewportHeight + 1
   const showSelection = frame !== null && frame.width > 0 && frame.height > 0
-  const img = imgRef.current
   let sizeLabel = ''
-  if (frame && frame.width > 0 && frame.height > 0 && img && img.naturalWidth > 0) {
-    const pxW = Math.round((frame.width / viewportWidth) * img.naturalWidth)
-    const pxH = Math.round((frame.height / viewportHeight) * img.naturalHeight)
+  if (
+    frame &&
+    frame.width > 0 &&
+    frame.height > 0 &&
+    payload &&
+    payload.imageWidth > 0 &&
+    payload.imageHeight > 0
+  ) {
+    const pxW = Math.round((frame.width / viewportWidth) * payload.imageWidth)
+    const pxH = Math.round((frame.height / viewportHeight) * payload.imageHeight)
     sizeLabel = pxW + ' × ' + pxH
   }
 
@@ -263,7 +234,6 @@ export function OverlayView() {
 
       {payload ? (
         <img
-          ref={imgRef}
           className="overlay-bg"
           src={payload.dataUrl}
           alt=""
@@ -271,15 +241,26 @@ export function OverlayView() {
           onLoad={(event) => {
             setLoaded(true)
             const image = event.currentTarget
-            const reveal = (): void => {
+            const scheduleReveal = (): void => {
+              let timer: number | null = null
+              const reveal = (): void => {
+                if (timer !== null) {
+                  window.clearTimeout(timer)
+                  timer = null
+                }
+                announceReady()
+              }
               // Wait for the committed image to be painted so the window is not
-              // shown with a black/unpainted frame.
-              requestAnimationFrame(() => requestAnimationFrame(() => announceReady()))
+              // shown with a black frame. A timer is the backstop for Windows,
+              // where requestAnimationFrame can stay suspended for hidden
+              // windows even with backgroundThrottling disabled.
+              requestAnimationFrame(() => requestAnimationFrame(reveal))
+              timer = window.setTimeout(reveal, READY_FALLBACK_MS)
             }
             if (typeof image.decode === 'function') {
-              void image.decode().then(reveal).catch(reveal)
+              void image.decode().then(scheduleReveal).catch(scheduleReveal)
             } else {
-              reveal()
+              scheduleReveal()
             }
           }}
           onError={() => {

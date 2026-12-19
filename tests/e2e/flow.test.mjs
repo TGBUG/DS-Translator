@@ -381,6 +381,41 @@ test('screenshot translation streams blocks, keeps text readable, copies transla
   }
 })
 
+test('the offscreen-warm reveal path still moves the overlay on screen', { timeout: 60000 }, async () => {
+  const userData = makeUserData()
+  const server = await startMockServer({ chunkDelayMs: 5 })
+  const { app, home } = await launchApp({
+    apiBase: server.url,
+    userData,
+    env: { DS_TRANSLATOR_FORCE_OFFSCREEN_WARM: '1' }
+  })
+  try {
+    await saveApiKeyViaUi(home)
+    await home.evaluate(() => {
+      void window.api.startCapture('translate')
+    })
+    const overlay = await waitForPage(app, (page) => page.url().includes('view=overlay'))
+    await dragOnOverlay(overlay)
+    await overlay.waitForSelector('.inline-toolbar .stage-pill.done', { timeout: 20000 })
+    const state = await app.evaluate(({ BrowserWindow, screen }) => {
+      const win = BrowserWindow.getAllWindows().find((window) =>
+        window.webContents.getURL().includes('view=overlay')
+      )
+      if (!win) return null
+      const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+      return { visible: win.isVisible(), bounds: win.getBounds(), display: display.bounds }
+    })
+    assert.ok(state, 'the overlay window should exist')
+    assert.equal(state.visible, true)
+    assert.equal(state.bounds.x, state.display.x)
+    assert.equal(state.bounds.y, state.display.y)
+    assert.ok(Math.abs(state.bounds.width - state.display.width) <= 2)
+    assert.ok(Math.abs(state.bounds.height - state.display.height) <= 2)
+  } finally {
+    await cleanup(app, server, userData)
+  }
+})
+
 test('translated cards mask source pixels and grow the selection frame', { timeout: 90000 }, async () => {
   const userData = makeUserData()
   const longTranslation = '这是一段用于验证译文卡片推挤后仍遮住原文、并让蓝色选区框随之增大的长译文。'.repeat(9)
@@ -450,13 +485,43 @@ test('translated cards mask source pixels and grow the selection frame', { timeo
         'each mask must cover its card'
       )
     }
+    const firstCard = overlay.locator('.overlay-card:not(.overlay-measure)').first()
+    const fontSizeAtDefault = await firstCard.evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
+    const increaseFont = overlay.getByRole('button', { name: '增大字号' })
+    await increaseFont.click()
+    await overlay.waitForFunction(
+      () => document.querySelector('.font-label')?.textContent === '16',
+      undefined,
+      { timeout: 3000 }
+    )
+    await overlay.waitForFunction(
+      (before) => {
+        const card = document.querySelector('.overlay-card:not(.overlay-measure)')
+        return !!card && parseFloat(getComputedStyle(card).fontSize) > before
+      },
+      fontSizeAtDefault,
+      { timeout: 3000 }
+    )
+    const largerFontSize = await firstCard.evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
+    assert.ok(largerFontSize > fontSizeAtDefault, 'A+ must visibly enlarge translated text')
+
     const decreaseFont = overlay.getByRole('button', { name: '减小字号' })
-    for (let index = 0; index < 7; index += 1) await decreaseFont.click()
+    for (let index = 0; index < 8; index += 1) await decreaseFont.click()
     await overlay.waitForFunction(
       () => document.querySelector('.font-label')?.textContent === '8',
       undefined,
       { timeout: 3000 }
     )
+    await overlay.waitForFunction(
+      (before) => {
+        const card = document.querySelector('.overlay-card:not(.overlay-measure)')
+        return !!card && parseFloat(getComputedStyle(card).fontSize) < before
+      },
+      fontSizeAtDefault,
+      { timeout: 3000 }
+    )
+    const smallerFontSize = await firstCard.evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
+    assert.ok(smallerFontSize < fontSizeAtDefault, 'A− must visibly shrink translated text')
     assert.equal(await decreaseFont.isDisabled(), true)
   } finally {
     await cleanup(app, server, userData)

@@ -10,7 +10,7 @@ interface Props {
   imageHeight: number
   blocks: OcrBlock[]
   translations: Record<number, BlockTranslation>
-  minFont: number
+  fontScale: number
 }
 
 interface Model {
@@ -36,7 +36,7 @@ export function OverlayTranslation({
   imageHeight,
   blocks,
   translations,
-  minFont
+  fontScale
 }: Props) {
   const outerRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
@@ -81,7 +81,7 @@ export function OverlayTranslation({
     for (const block of blocks) {
       const translation = translations[block.id]
       if (!translation || !translation.text) continue
-      const metrics = computeBlockMetrics(block, displayWidth, displayHeight, minFont)
+      const metrics = computeBlockMetrics(block, displayWidth, displayHeight, fontScale)
       models.push({
         id: block.id,
         x: metrics.originalX,

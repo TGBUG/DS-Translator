@@ -222,7 +222,9 @@ export interface OverlayPayload {
   captureId: string
   displayId: number
   mode: CaptureMode
+  /** Fast JPEG preview of the full screenshot; the crop for OCR is made in main. */
   dataUrl: string
+  /** Physical pixel size of the original screenshot. */
   imageWidth: number
   imageHeight: number
   displayBounds: { x: number; y: number; width: number; height: number }
@@ -242,10 +244,6 @@ export interface SelectionPayload {
   /** Selection in CSS pixels of the overlay window. */
   rect: SelectionRect
   viewport: { width: number; height: number }
-  /** PNG bytes of the cropped selection. */
-  png: Uint8Array
-  pngWidth: number
-  pngHeight: number
 }
 
 export interface SaveSettingsResult {

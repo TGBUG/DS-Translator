@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TranslateSessionSnapshot } from '@shared/types'
 import { formatMs } from '@shared/format'
+import { FONT_SCALE_BASE, FONT_SIZE_FLOOR } from '@shared/layout'
 import {
   AlertCircleIcon,
   CheckCircleIcon,
@@ -12,9 +13,9 @@ import {
 import { OverlayTranslation } from './OverlayTranslation'
 import { useTranslationSession } from '../hooks/useTranslationSession'
 
-const FONT_MIN = 8
+const FONT_MIN = FONT_SIZE_FLOOR
 const FONT_MAX = 24
-const FONT_DEFAULT = 15
+const FONT_DEFAULT = FONT_SCALE_BASE
 const FONT_STORAGE_KEY = 'ds-translator.overlayFont'
 
 function readStoredFont(): number {
@@ -50,17 +51,17 @@ export function InlineTranslation({
   onClose
 }: Props) {
   const view = useTranslationSession(sessionId, initial)
-  const [minFont, setMinFont] = useState(readStoredFont)
+  const [fontSetting, setFontSetting] = useState(readStoredFont)
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<number | null>(null)
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(FONT_STORAGE_KEY, String(minFont))
+      window.localStorage.setItem(FONT_STORAGE_KEY, String(fontSetting))
     } catch {
       // persistence is a convenience, not a requirement
     }
-  }, [minFont])
+  }, [fontSetting])
 
   useEffect(() => {
     return () => {
@@ -149,23 +150,23 @@ export function InlineTranslation({
             {showOriginal ? '显示译文' : '显示原文'}
           </button>
           {!showOriginal && view.hasBlocks ? (
-            <div className="font-controls inline-font-controls" title="叠加译文的字号下限（8–24）">
+            <div className="font-controls inline-font-controls" title="叠加译文整体字号（15 为默认，范围 8–24）">
               <button
                 type="button"
                 className="inline-button"
                 aria-label="减小字号"
-                disabled={minFont <= FONT_MIN}
-                onClick={() => setMinFont(Math.max(FONT_MIN, minFont - 1))}
+                disabled={fontSetting <= FONT_MIN}
+                onClick={() => setFontSetting(Math.max(FONT_MIN, fontSetting - 1))}
               >
                 A−
               </button>
-              <span className="font-label">{minFont}</span>
+              <span className="font-label">{fontSetting}</span>
               <button
                 type="button"
                 className="inline-button"
                 aria-label="增大字号"
-                disabled={minFont >= FONT_MAX}
-                onClick={() => setMinFont(Math.min(FONT_MAX, minFont + 1))}
+                disabled={fontSetting >= FONT_MAX}
+                onClick={() => setFontSetting(Math.min(FONT_MAX, fontSetting + 1))}
               >
                 A+
               </button>
@@ -220,7 +221,7 @@ export function InlineTranslation({
             imageHeight={view.session.imageHeight}
             blocks={view.blocks}
             translations={view.translations}
-            minFont={minFont}
+            fontScale={fontSetting / FONT_SCALE_BASE}
           />
         ) : null
       ) : null}

@@ -649,17 +649,17 @@ export class AppController {
     if (active.mode !== 'translate') return { ok: false, error: '当前不是截图翻译模式' }
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win || win !== active.window) return { ok: false, error: '无效的截图窗口' }
-    const png = Buffer.from(payload.png)
-    if (png.length === 0 || !(payload.rect.width >= 4 && payload.rect.height >= 4)) {
+    const crop = this.capture.cropSelection(payload)
+    if (!crop) {
       return { ok: false, error: '选区太小或截图数据无效' }
     }
 
     this.discardInlineSession()
     const session = this.sessions.create({
-      png,
-      imageDataUrl: 'data:image/png;base64,' + png.toString('base64'),
-      width: Math.max(1, Math.round(payload.pngWidth)),
-      height: Math.max(1, Math.round(payload.pngHeight)),
+      png: crop.png,
+      imageDataUrl: 'data:image/png;base64,' + crop.png.toString('base64'),
+      width: crop.width,
+      height: crop.height,
       settings: { ...this.settings }
     })
     this.inlineSession = {

@@ -24,13 +24,14 @@ function intersects(a: CardBox, b: CardBox): boolean {
 }
 
 describe('computeBlockMetrics', () => {
-  it('never goes below the minimum readable font size', () => {
-    const metrics = computeBlockMetrics(block(), 800, 600, 15)
-    expect(metrics.fontSize).toBeGreaterThanOrEqual(15)
+  it('keeps tiny text at 15px at the neutral scale and 8px at the lowest control value', () => {
+    const tiny = block({ bbox: { x1: 100, y1: 100, x2: 500, y2: 110 } })
+    expect(computeBlockMetrics(tiny, 800, 600, 1).fontSize).toBe(15)
+    expect(computeBlockMetrics(tiny, 800, 600, 8 / 15).fontSize).toBe(8)
   })
 
   it('expands the covered area slightly to hide a tight OCR box', () => {
-    const metrics = computeBlockMetrics(block(), 800, 600, 15)
+    const metrics = computeBlockMetrics(block(), 800, 600, 1)
     // Raw box: x=80, width=320. Coverage starts a little earlier and ends later.
     expect(metrics.originalX).toBeLessThan(80)
     expect(metrics.cardWidth).toBeGreaterThan(320)
@@ -41,7 +42,7 @@ describe('computeBlockMetrics', () => {
       block({ bbox: { x1: 100, y1: 100, x2: 500, y2: 300 } }),
       800,
       600,
-      15
+      1
     )
     // Displayed box height is 120px -> 98.4px preferred, capped at 30 for body text.
     expect(metrics.fontSize).toBe(30)
@@ -52,19 +53,20 @@ describe('computeBlockMetrics', () => {
       block({ kind: 'title', bbox: { x1: 0, y1: 0, x2: 1000, y2: 500 } }),
       1000,
       1000,
-      15
+      1
     )
     expect(title.fontSize).toBe(40)
   })
 
-  it('allows a readable font below 12 when the user lowers the floor', () => {
-    const tiny = block({ bbox: { x1: 100, y1: 100, x2: 500, y2: 110 } })
-    expect(computeBlockMetrics(tiny, 800, 600, 8).fontSize).toBe(8)
-    expect(computeBlockMetrics(tiny, 800, 600, 12).fontSize).toBe(12)
+  it('scales every card font with the control instead of only raising a floor', () => {
+    const normal = block()
+    expect(computeBlockMetrics(normal, 800, 600, 1).fontSize).toBe(30)
+    expect(computeBlockMetrics(normal, 800, 600, 8 / 15).fontSize).toBeCloseTo(16)
+    expect(computeBlockMetrics(normal, 800, 600, 24 / 15).fontSize).toBeCloseTo(48)
   })
 
   it('exposes the original coverage rectangle for masking', () => {
-    const metrics = computeBlockMetrics(block(), 800, 600, 15)
+    const metrics = computeBlockMetrics(block(), 800, 600, 1)
     expect(metrics.originalWidth).toBeGreaterThan(0)
     expect(metrics.originalHeight).toBeGreaterThan(0)
     expect(metrics.originalWidth).toBe(metrics.cardWidth)
@@ -75,7 +77,7 @@ describe('computeBlockMetrics', () => {
       block({ bbox: { x1: 950, y1: 100, x2: 990, y2: 200 } }),
       1000,
       1000,
-      15,
+      1,
       96
     )
     expect(metrics.cardWidth).toBeGreaterThanOrEqual(96)
