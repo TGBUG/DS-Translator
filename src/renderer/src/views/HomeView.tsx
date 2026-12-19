@@ -15,9 +15,9 @@ import {
   CopyIcon,
   InfoIcon,
   LanguagesIcon,
-  LogoMark,
   SpinnerIcon
 } from '../components/icons'
+import appIcon from '../assets/icon.png'
 import { HotkeyRecorder } from '../components/HotkeyRecorder'
 
 interface Draft {
@@ -355,7 +355,7 @@ export function HomeView() {
     <div className="home-root">
       <div className="home-scroll">
         <header className="home-header">
-          <LogoMark size={46} />
+          <img className="home-logo" src={appIcon} alt="" width={46} height={46} draggable={false} />
           <div className="home-heading">
             <h1>DS-Translator</h1>
             <p>截图翻译 · 截图复制，只做这两件事。</p>

@@ -3,7 +3,10 @@ import type { Display, NativeImage } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { CaptureMode, OverlayPayload, SelectionPayload } from '../shared/types'
+import { withTimeout } from '../shared/timeout'
 import { loadView } from './windows'
+
+const CAPTURE_SOURCE_TIMEOUT_MS = 10_000
 
 export interface CaptureSelection {
   mode: CaptureMode
@@ -122,33 +125,33 @@ export class CaptureManager {
     // Start the screenshot capture while the overlay renderer is still booting.
     // These are independent and used to be serial, which made Windows capture
     // startup noticeably slower. The hidden window is not part of the capture.
-    let sources: Electron.DesktopCapturerSource[]
     try {
-      sources = await desktopCapturer.getSources({
-        types: ['screen'],
-        thumbnailSize: size,
-        fetchWindowIcons: false
-      })
+      const sources = await withTimeout(
+        desktopCapturer.getSources({
+          types: ['screen'],
+          thumbnailSize: size,
+          fetchWindowIcons: false
+        }),
+        CAPTURE_SOURCE_TIMEOUT_MS,
+        '获取屏幕画面超时'
+      )
+      if (capture.settled) return selectionPromise
+      const source = pickSourceForDisplay(sources, display, screen.getAllDisplays())
+      if (!source || source.thumbnail.isEmpty()) throw new Error('没有获取到屏幕画面')
+      const thumbnail: NativeImage = source.thumbnail
+      const imageSize = thumbnail.getSize()
+      capture.dataUrl = thumbnail.toDataURL()
+      capture.imageWidth = imageSize.width
+      capture.imageHeight = imageSize.height
+      capture.resolveData()
     } catch (error) {
-      const message = '截图失败: ' + (error instanceof Error ? error.message : String(error))
-      capture.resolveData()
+      // A cancelled capture settles first; its window is already destroyed and
+      // the late screenshot result must not surface as a user-visible error.
+      if (capture.settled) return selectionPromise
       this.settle(capture, null)
-      throw new Error(message)
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error(reason.startsWith('截图失败:') ? reason : '截图失败: ' + reason)
     }
-    if (capture.settled) return selectionPromise
-    const source = pickSourceForDisplay(sources, display, screen.getAllDisplays())
-    if (!source || source.thumbnail.isEmpty()) {
-      const message = '截图失败: 没有获取到屏幕画面'
-      capture.resolveData()
-      this.settle(capture, null)
-      throw new Error(message)
-    }
-    const thumbnail: NativeImage = source.thumbnail
-    const imageSize = thumbnail.getSize()
-    capture.dataUrl = thumbnail.toDataURL()
-    capture.imageWidth = imageSize.width
-    capture.imageHeight = imageSize.height
-    capture.resolveData()
 
     // If the renderer never reports ready (for example a renderer crash),
     // reveal the overlay anyway rather than leaving the user with a dead hotkey.

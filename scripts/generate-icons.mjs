@@ -107,4 +107,11 @@ await fs.promises.writeFile(path.join(root, 'build', 'icon.ico'), ico)
 // The tray icon is the same supplied artwork at the size the app resizes to.
 const tray = await sharp(master).resize(128, 128, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer()
 await fs.promises.writeFile(path.join(root, 'resources', 'tray.png'), tray)
-console.log('icons written from build/icon-source.png')
+
+// The Home header uses the same artwork at its displayed size (crisp on HiDPI).
+const header = await sharp(master).resize(256, 256, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer()
+const headerDir = path.join(root, 'src', 'renderer', 'src', 'assets')
+await fs.promises.mkdir(headerDir, { recursive: true })
+await fs.promises.writeFile(path.join(headerDir, 'icon.png'), header)
+
+console.log('icons written from build/icon-source.png (app, tray and Home header)')

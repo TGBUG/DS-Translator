@@ -185,9 +185,13 @@ button {
   margin-bottom: 16px;
 }
 
-.logo-mark {
+.home-logo {
   flex: none;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.18));
+  user-select: none;
 }
 
 .home-heading h1 {
@@ -1361,6 +1365,9 @@ button {
   border-radius: 3px;
   user-select: text;
   cursor: text;
+  /* The inline layer is pointer-events:none for the page underneath; cards
+     must opt back in for selecting translated text. */
+  pointer-events: auto;
 }
 
 .overlay-card.is-streaming {

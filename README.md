@@ -51,7 +51,7 @@ npm install        # 首次会下载 Electron
 npm run dev        # electron-vite 开发模式
 npm run build      # typecheck + electron-vite build（约 1–2 秒）
 npm run typecheck
-npm run test:unit  # 71 个单元测试（vitest）
+npm run test:unit  # 73 个单元测试（vitest）
 npm run test:e2e  # 15 个端到端测试（Playwright + mock DeepSeek，需要图形环境）
 ```
 
@@ -59,7 +59,7 @@ npm run test:e2e  # 15 个端到端测试（Playwright + mock DeepSeek，需要�
 - 端到端测试会真实使用 `desktopCapturer` 截取屏幕，因此需要可见桌面。
 - `npm run build:win` 生成 NSIS 安装包与便携版；在 Linux 上交叉构建需要 Wine。`npm run build:win:dir` 只生成 `dist/win-unpacked`，不需要 Wine。
 - `npm run build:linux` 生成 AppImage / deb；`npm run build:unpack` 只生成当前平台的 unpacked 目录。
-- 图标源文件是用户提供的 `build/icon-source.png`（蓝鲸图标）；`npm run icon:generate` 会去掉外部白底、按内容裁切居中并生成 `build/icon.png`、`build/icon.ico`、`resources/icon.png` 与 `resources/tray.png`。
+- 图标源文件是用户提供的 `build/icon-source.png`（蓝鲸图标）；`npm run icon:generate` 会去掉外部白底、按内容裁切居中并生成 `build/icon.png`、`build/icon.ico`、`resources/icon.png`、`resources/tray.png` 以及 Home 头部使用的 `src/renderer/src/assets/icon.png`。
 
 ### 测试相关环境变量
 

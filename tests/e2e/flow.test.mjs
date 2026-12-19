@@ -72,6 +72,15 @@ test('home saves API keys/hotkeys, and refuses to capture without a key', { time
   try {
     await home.waitForSelector('.banner.info')
     assert.match(await home.locator('.banner.info').innerText(), /还没有配置 DeepSeek API Key/)
+    assert.equal(await home.locator('.home-logo').count(), 1)
+    await home.waitForFunction(
+      () => {
+        const img = document.querySelector('.home-logo')
+        return img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0
+      },
+      undefined,
+      { timeout: 5000 }
+    )
 
     // Startup toggle exists but is disabled outside a packaged Windows build;
     // vision OCR is on by default and can be turned off through its switch.
@@ -424,6 +433,13 @@ test('translated cards mask source pixels and grow the selection frame', { timeo
     })
     assert.equal(layout.cards.length, 2)
     assert.equal(layout.masks.length, 2)
+    assert.equal(
+      await overlay.evaluate(
+        () => getComputedStyle(document.querySelector('.overlay-card:not(.overlay-measure)')).pointerEvents
+      ),
+      'auto',
+      'translated text must remain selectable with the mouse'
+    )
     assert.ok(layout.frame, 'selection frame should exist')
     const maxCardBottom = Math.max(...layout.cards.map((card) => card.bottom))
     assert.ok(layout.frame.bottom >= maxCardBottom - 1, 'frame must contain the grown cards')

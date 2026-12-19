@@ -128,27 +128,4 @@ export function ChevronRightIcon(props: IconProps) {
   )
 }
 
-export function LogoMark({ size = 44 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-      className="logo-mark"
-    >
-      <rect x="2" y="2" width="60" height="60" rx="16" fill="#1f2430" />
-      <rect x="2" y="2" width="60" height="60" rx="16" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
-      <path d="M18 24V18h6" stroke="#f5b942" strokeWidth="3.5" strokeLinecap="round" />
-      <path d="M40 18h6v6" stroke="#f5b942" strokeWidth="3.5" strokeLinecap="round" />
-      <path d="M18 40v6h6" stroke="#f5b942" strokeWidth="3.5" strokeLinecap="round" />
-      <path d="M40 46h6v-6" stroke="#f5b942" strokeWidth="3.5" strokeLinecap="round" />
-      <rect x="19" y="19" width="26" height="26" rx="6" fill="#f7f5ef" />
-      <path d="M24 27h11" stroke="#1f2430" strokeWidth="3" strokeLinecap="round" />
-      <path d="M24 33h16" stroke="#8d99ae" strokeWidth="3" strokeLinecap="round" />
-      <path d="M24 39h12" stroke="#f5b942" strokeWidth="3" strokeLinecap="round" />
-    </svg>
-  )
-}
 
