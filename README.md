@@ -60,6 +60,7 @@ npm run test:e2e  # 17 个端到端测试（Playwright + mock DeepSeek，需要�
 - 端到端测试会真实使用 `desktopCapturer` 截取屏幕，因此需要可见桌面。
 - `npm run build:win` 生成 NSIS 安装包与便携版；在 Linux 上交叉构建需要 Wine。`npm run build:win:dir` 只生成 `dist/win-unpacked`，不需要 Wine。
 - `npm run build:linux` 生成 AppImage / deb；`npm run build:unpack` 只生成当前平台的 unpacked 目录。
+- 截图选区窗口启动很慢时，可用独立探针 `tools/capture-probe/` 拆分窗口/页面、抓屏、编码、首帧与 show 的耗时；它复用当前 overlay 页面/preload，构建步骤见该目录 README。探针不包含在产品包中。
 - 图标源文件是用户提供的 `build/icon-source.png`（蓝鲸图标）；`npm run icon:generate` 会去掉外部白底、按内容裁切居中并生成 `build/icon.png`、`build/icon.ico`、`resources/icon.png`、`resources/tray.png` 以及 Home 头部使用的 `src/renderer/src/assets/icon.png`。
 
 ### 测试相关环境变量
@@ -113,6 +114,7 @@ src/renderer/   React 视图：Home / Overlay / InlineTranslation / Toast
 tests/unit/     单元测试
 tests/e2e/      Playwright Electron 端到端测试与本地 mock DeepSeek
 scripts/        图标生成
+tools/capture-probe/ 独立的截图窗口启动耗时探针（不进入产品包）
 ```
 
 ## 已知限制

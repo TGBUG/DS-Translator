@@ -8,6 +8,7 @@ files:
   - '!src/*'
   - '!tests/*'
   - '!scripts/*'
+  - '!tools/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,vitest.config.mts}'
   - '!{.env,.env.*,.npmrc,package-lock.json,README.md}'

@@ -1,0 +1,36 @@
+appId: com.tgbug.dscaptureprobe
+productName: DS-Translator Capture Probe
+copyright: Copyright © TGBUG
+directories:
+  buildResources: assets/generated
+  output: dist
+files:
+  - 'src/**/*'
+  - 'assets/generated/**/*'
+  - 'package.json'
+  - 'README.md'
+  - '!**/*.map'
+asar: true
+npmRebuild: false
+win:
+  executableName: DSCaptureProbe
+  icon: assets/generated/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  artifactName: DS-Translator-CaptureProbe-${version}-setup.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Capture Probe
+  uninstallDisplayName: Capture Probe
+linux:
+  target:
+    - target: dir
+      arch:
+        - x64
+  executableName: ds-capture-probe
+  icon: assets/generated/icon.png
+  category: Utility
+publish: null

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DS-Translator 截图窗口探针</title>
+  <link rel="stylesheet" href="./control.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">DS-Translator · 独立诊断程序</p>
+        <h1>截图选区窗口启动探查</h1>
+        <p class="lede">只测量从开始创建选区窗口到显示首帧的耗时（不含 Home flush/hide），不调用模型或网络。</p>
+      </div>
+      <span id="mode-badge" class="badge">测量准备</span>
+    </header>
+
+    <section id="loading" class="card loading">
+      <p>正在读取测试环境…</p>
+    </section>
+
+    <section id="setup" class="stack hidden">
+      <div class="notice">
+        点击“开始测量”后，这个窗口会被销毁，选区窗口会自动打开并关闭若干次；测量结束后弹出结果窗口。测量期间请不要操作鼠标键盘（中止快捷键除外）。
+      </div>
+      <div class="card">
+        <h2>测试环境</h2>
+        <div id="setup-env" class="env-grid"></div>
+      </div>
+      <div class="card split">
+        <div>
+          <h2>这个程序复刻了什么</h2>
+          <p class="body-copy">
+            它使用当前 DS-Translator 构建产物里的 <code>overlay</code> 页面和 preload，按相同顺序创建全屏 BrowserWindow、调用 <code>desktopCapturer</code>、生成 JPEG 预览、执行 Windows 离屏预热、等待渲染器解码与双 rAF 就绪，然后显示窗口。
+          </p>
+          <ul class="phase-list">
+            <li><b>页面/窗口</b>：BrowserWindow 创建 + 页面加载到 React 发起取图请求。</li>
+            <li><b>抓屏+编码</b>：desktopCapturer、JPEG 编码和 base64 准备；与页面加载并行。</li>
+            <li><b>IPC 回传+解码+首帧</b>：大图 IPC 回传、图像解码、双 rAF 与页面内 250 ms 兜底。</li>
+            <li><b>显示</b>：show() 调用、窗口移动到显示器、显示后的双 rAF。</li>
+          </ul>
+          <p class="caption">
+            为保持对比公平，控制窗在测量前销毁，产品同样的硬件加速关闭 / spare renderer 关闭设置也会沿用。
+          </p>
+        </div>
+        <div class="setup-controls">
+          <h2>测量设置</h2>
+          <label class="field" for="rounds">
+            <span>测量轮数</span>
+            <input id="rounds" type="number" min="1" max="20" value="5">
+          </label>
+          <label class="check">
+            <input id="home-wait" type="checkbox">
+            <span>每轮附加 120 ms 固定等待<small>（模拟 Home 隐藏后的等待；不含 flush 和真实隐藏开销）</small></span>
+          </label>
+          <button id="start" class="btn primary" type="button">开始测量</button>
+          <p class="hint">开始后控制窗会被销毁；选区窗会短暂出现在屏幕上，每轮测量结束后自动关闭。测量期间可按 Ctrl+Alt+Shift+Q 中止批次（选区窗有焦点时按 Esc 也会中止；结束后直接跳到报告窗）。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="report" class="stack hidden">
+      <div id="report-body" class="stack"></div>
+      <div class="card actions">
+        <div class="action-line">
+          <label class="field inline" for="report-rounds">
+            <span>再测轮数</span>
+            <input id="report-rounds" type="number" min="1" max="20" value="5">
+          </label>
+          <label class="check inline">
+            <input id="report-home-wait" type="checkbox">
+            <span>附加 120 ms 等待</span>
+          </label>
+          <button id="rerun" class="btn primary" type="button">重新测量</button>
+        </div>
+        <div class="action-line secondary">
+          <button id="copy-summary" class="btn" type="button">复制摘要</button>
+          <button id="open-folder" class="btn" type="button">打开报告目录</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="./control.js"></script>
+</body>
+</html>

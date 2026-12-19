@@ -1,0 +1,20 @@
+{
+  "name": "ds-capture-probe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DS-Translator screenshot-window startup diagnosis probe",
+  "main": "src/main.cjs",
+  "author": "TGBUG",
+  "license": "MIT",
+  "scripts": {
+    "prepare-assets": "node scripts/prepare-assets.cjs",
+    "start": "electron .",
+    "build:win:dir": "npm run prepare-assets && electron-builder --win --dir --x64",
+    "build:win": "npm run build:win:dir",
+    "build:linux:dir": "npm run prepare-assets && electron-builder --linux dir --x64"
+  },
+  "devDependencies": {
+    "electron": "44.13.2",
+    "electron-builder": "26.18.0"
+  }
+}
