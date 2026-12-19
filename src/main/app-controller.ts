@@ -26,6 +26,7 @@ import type { SessionContext } from './pipeline'
 import { CaptureManager } from './capture'
 import type { CaptureSelection } from './capture'
 import { DeepSeekError, recognizeTextForCopy } from './deepseek'
+import type { TextRecognition } from './deepseek'
 import {
   closeToastWindow,
   getHomeWindow,
@@ -35,7 +36,7 @@ import {
   showToastWindow,
   setQuitting
 } from './windows'
-import { clipText, formatAccelerator, formatMs } from '../shared/format'
+import { clipText, formatAccelerator, formatMs, ocrSourceLabel } from '../shared/format'
 import {
   DEFAULT_AUTO_START,
   DEFAULT_COPY_HOTKEY,
@@ -49,7 +50,7 @@ import {
   validateSettings
 } from '../shared/settings'
 import type { StoredSettings } from '../shared/settings'
-import { summarizeRuns } from '../shared/stats'
+import { computeCharsPerSecond, summarizeRuns } from '../shared/stats'
 import type {
   CaptureMode,
   HomeNotice,
@@ -584,17 +585,28 @@ export class AppController {
   private async runCopy(selection: CaptureSelection): Promise<void> {
     const startedAt = selection.createdAt
     let ocrStartedAt = 0
+    let fallbackReason: string | undefined
+    let recognition: TextRecognition | undefined
     try {
       const config = { apiKey: this.settings.apiKey, model: this.settings.model }
       ocrStartedAt = Date.now()
-      const recognition = await recognizeTextForCopy(
+      const result = await recognizeTextForCopy(
         selection.png,
         config,
         undefined,
-        this.settings.fastOcr
+        this.settings.fastOcr,
+        (reason) => {
+          fallbackReason = reason
+        }
       )
+      recognition = result
       const ocrMs = Date.now() - ocrStartedAt
-      const text = recognition.text
+      const totalMs = Date.now() - startedAt
+      const text = result.text
+      const engine = ocrSourceLabel(result.source, result.fallbackReason) ?? '识图'
+      const fallbackNote = result.fallbackReason
+        ? ' · 视觉失败：' + clipText(result.fallbackReason, 90)
+        : ''
       clipboard.writeText(text)
       recordRun({
         id: randomUUID(),
@@ -602,26 +614,35 @@ export class AppController {
         mode: 'copy',
         ok: true,
         ocrMs,
-        totalMs: Date.now() - startedAt,
+        ocrSource: result.source,
+        ocrFallbackReason: result.fallbackReason,
+        totalMs,
         chars: text.length,
+        outputChars: text.length,
+        charsPerSecond: text.length > 0 ? computeCharsPerSecond(text.length, totalMs) : undefined,
         imageWidth: selection.pngWidth,
         imageHeight: selection.pngHeight
       })
       this.nudgeHome()
       showToastWindow({
-        kind: 'success',
-        message: '已复制 ' + text.length + ' 字 · OCR ' + formatMs(ocrMs),
+        kind: result.fallbackReason ? 'info' : 'success',
+        message: '已复制 ' + text.length + ' 字 · ' + engine + ' ' + formatMs(ocrMs) + fallbackNote,
         durationMs: 2600,
         display: selection.display
       })
     } catch (error) {
       const message = messageOf(error)
+      const recognitionFailed = !recognition
+      const fallback = recognition?.fallbackReason ?? fallbackReason
       recordRun({
         id: randomUUID(),
         at: Date.now(),
         mode: 'copy',
         ok: false,
         ocrMs: ocrStartedAt ? Date.now() - ocrStartedAt : undefined,
+        // A later step (e.g. clipboard write) can fail after recognition succeeded.
+        ocrSource: recognition?.source,
+        ocrFallbackReason: fallback,
         totalMs: Date.now() - startedAt,
         imageWidth: selection.pngWidth,
         imageHeight: selection.pngHeight,
@@ -631,7 +652,10 @@ export class AppController {
       this.nudgeHome()
       showToastWindow({
         kind: 'error',
-        message: '截图复制失败：' + clipText(message, 200),
+        message:
+          '截图复制失败：' +
+          clipText(message, 180) +
+          (recognitionFailed && fallback ? '（视觉识图失败后回退 OCR 也失败）' : ''),
         durationMs: 5200,
         display: selection.display
       })

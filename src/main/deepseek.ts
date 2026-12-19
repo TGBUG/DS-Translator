@@ -2,7 +2,7 @@ import { app, net } from 'electron'
 import { buildSystemPrompt } from '../shared/prompts'
 import { parseBlocks, plainText } from '../shared/ocr-layout'
 import { parseVisionBlocks } from '../shared/vision'
-import type { OcrBlock } from '../shared/types'
+import type { OcrBlock, OcrSource } from '../shared/types'
 import { validateDeepSeekConfig } from '../shared/settings'
 import type { DeepSeekConfig } from '../shared/settings'
 import {
@@ -302,12 +302,14 @@ function assertOcrComplete(finishReason: string): void {
 
 export interface BlocksRecognition {
   blocks: OcrBlock[]
-  source: 'vision' | 'ocr'
+  source: OcrSource
+  fallbackReason?: string
 }
 
 export interface TextRecognition {
   text: string
-  source: 'vision' | 'ocr'
+  source: OcrSource
+  fallbackReason?: string
 }
 
 /** Read a screenshot for in-place translation, preferring Flash vision. */
@@ -315,8 +317,10 @@ export async function recognizeBlocksForTranslation(
   png: Uint8Array,
   config: DeepSeekConfig,
   signal: AbortSignal | undefined,
-  fastOcr: boolean
+  fastOcr: boolean,
+  onFallback?: (reason: string) => void
 ): Promise<BlocksRecognition> {
+  let fallbackReason: string | undefined
   if (fastOcr) {
     try {
       const vision = await requestVisionImage(
@@ -333,7 +337,9 @@ export async function recognizeBlocksForTranslation(
       throw new DeepSeekError('Flash 视觉识别结果不完整')
     } catch (error) {
       if (isAbortedError(error, signal)) throw error
-      console.warn('[ds-translator] Flash vision OCR failed, falling back to OCR:', visionError(error))
+      fallbackReason = visionError(error) || '未知原因'
+      console.warn('[ds-translator] Flash vision OCR failed, falling back to OCR:', fallbackReason)
+      onFallback?.(fallbackReason)
     }
   }
 
@@ -341,7 +347,7 @@ export async function recognizeBlocksForTranslation(
   assertOcrComplete(ocr.finishReason)
   const blocks = parseBlocks(ocr.text)
   if (blocks.length === 0) throw new DeepSeekError('DeepSeek OCR 未识别到文字')
-  return { blocks, source: 'ocr' }
+  return { blocks, source: 'ocr', fallbackReason }
 }
 
 /** Read a screenshot for copy mode, preferring Flash vision. */
@@ -349,8 +355,10 @@ export async function recognizeTextForCopy(
   png: Uint8Array,
   config: DeepSeekConfig,
   signal: AbortSignal | undefined,
-  fastOcr: boolean
+  fastOcr: boolean,
+  onFallback?: (reason: string) => void
 ): Promise<TextRecognition> {
+  let fallbackReason: string | undefined
   if (fastOcr) {
     try {
       const vision = await requestVisionImage(png, VISION_TEXT_PROMPT, 4096, config, signal)
@@ -361,7 +369,9 @@ export async function recognizeTextForCopy(
       throw new DeepSeekError('Flash 视觉识别结果不完整')
     } catch (error) {
       if (isAbortedError(error, signal)) throw error
-      console.warn('[ds-translator] Flash vision OCR failed, falling back to OCR:', visionError(error))
+      fallbackReason = visionError(error) || '未知原因'
+      console.warn('[ds-translator] Flash vision OCR failed, falling back to OCR:', fallbackReason)
+      onFallback?.(fallbackReason)
     }
   }
 
@@ -369,7 +379,7 @@ export async function recognizeTextForCopy(
   assertOcrComplete(ocr.finishReason)
   const text = plainText(ocr.text).trim()
   if (!text) throw new DeepSeekError('DeepSeek OCR 未识别到文字')
-  return { text, source: 'ocr' }
+  return { text, source: 'ocr', fallbackReason }
 }
 
 

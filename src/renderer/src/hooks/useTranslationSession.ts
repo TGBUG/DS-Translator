@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   BlockTranslation,
   OcrBlock,
+  OcrSource,
   SessionEvent,
   SessionStatus,
   TranslateSessionSnapshot
@@ -13,6 +14,8 @@ export interface TranslationSessionView {
   blocks: OcrBlock[]
   translations: Record<number, BlockTranslation>
   ocrMs: number | undefined
+  ocrSource: OcrSource | undefined
+  ocrFallbackReason: string | undefined
   firstTokenMs: number | undefined
   translateMs: number | undefined
   totalMs: number | undefined
@@ -63,6 +66,10 @@ export function useTranslationSession(
     initial.translations
   )
   const [ocrMs, setOcrMs] = useState<number | undefined>(initial.ocrMs)
+  const [ocrSource, setOcrSource] = useState<OcrSource | undefined>(initial.ocrSource)
+  const [ocrFallbackReason, setOcrFallbackReason] = useState<string | undefined>(
+    initial.ocrFallbackReason
+  )
   const [firstTokenMs, setFirstTokenMs] = useState<number | undefined>(initial.firstTokenMs)
   const [translateMs, setTranslateMs] = useState<number | undefined>(initial.translateMs)
   const [totalMs, setTotalMs] = useState<number | undefined>(initial.totalMs)
@@ -86,6 +93,8 @@ export function useTranslationSession(
           setBlocks([])
           setTranslations({})
           setOcrMs(undefined)
+          setOcrSource(undefined)
+          setOcrFallbackReason(undefined)
           setFirstTokenMs(undefined)
           setTranslateMs(undefined)
           setTotalMs(undefined)
@@ -99,12 +108,20 @@ export function useTranslationSession(
           if (event.error) setError(event.error)
           break
         }
+        case 'ocr-fallback': {
+          // Vision failed; the OCR endpoint is now being tried. Surface this while
+          // the fallback request is still in flight.
+          setOcrFallbackReason(event.reason)
+          break
+        }
         case 'ocr-done': {
           setBlocks(event.blocks)
           const pending: Record<number, BlockTranslation> = {}
           for (const block of event.blocks) pending[block.id] = { text: '', status: 'pending' }
           setTranslations(pending)
           setOcrMs(event.ocrMs)
+          setOcrSource(event.source)
+          setOcrFallbackReason(event.fallbackReason)
           setFailed(0)
           break
         }
@@ -221,6 +238,8 @@ export function useTranslationSession(
     blocks,
     translations,
     ocrMs,
+    ocrSource,
+    ocrFallbackReason,
     firstTokenMs,
     translateMs,
     totalMs,

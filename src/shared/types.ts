@@ -1,4 +1,6 @@
 export type CaptureMode = 'translate' | 'copy'
+/** Which engine produced the recognized text. */
+export type OcrSource = 'vision' | 'ocr'
 
 export type SessionStatus = 'preparing' | 'ocr' | 'translating' | 'done' | 'error'
 
@@ -43,6 +45,10 @@ export interface TranslateSessionSnapshot {
   status: SessionStatus
   error?: string
   ocrMs?: number
+  /** Engine that produced the text; absent on older sessions/records. */
+  ocrSource?: OcrSource
+  /** Set when Flash vision failed and the OCR endpoint was used instead. */
+  ocrFallbackReason?: string
   firstTokenMs?: number
   translateMs?: number
   totalMs?: number
@@ -68,9 +74,16 @@ export type SessionEvent =
     }
   | {
       sessionId: string
+      type: 'ocr-fallback'
+      reason: string
+    }
+  | {
+      sessionId: string
       type: 'ocr-done'
       blocks: OcrBlock[]
       ocrMs: number
+      source: OcrSource
+      fallbackReason?: string
       imageWidth: number
       imageHeight: number
     }
@@ -120,12 +133,19 @@ export interface RunStats {
   mode: CaptureMode
   ok: boolean
   ocrMs?: number
+  ocrSource?: OcrSource
+  ocrFallbackReason?: string
   firstTokenMs?: number
   translateMs?: number
   totalMs?: number
   blocks?: number
   failed?: number
+  /** Characters read from the screenshot (source text). */
   chars?: number
+  /** Characters emitted to the user: translated text for translate, recognized text for copy. */
+  outputChars?: number
+  /** outputChars per second over the whole run (after selection). */
+  charsPerSecond?: number
   imageWidth?: number
   imageHeight?: number
   model?: string

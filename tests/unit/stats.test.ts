@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_STORED_RUNS, normalizeStatsRuns, summarizeRuns } from '../../src/shared/stats'
+import {
+  MAX_STORED_RUNS,
+  computeCharsPerSecond,
+  normalizeStatsRuns,
+  runCharsPerSecond,
+  summarizeRuns
+} from '../../src/shared/stats'
 import type { RunStats } from '../../src/shared/types'
 
 function run(overrides: Partial<RunStats> = {}): RunStats {
@@ -30,6 +36,16 @@ describe('summarizeRuns', () => {
     expect(summary.avgTotalMs).toBe(3233)
   })
 
+  it('computes produced characters per second and prefers stored rates', () => {
+    expect(computeCharsPerSecond(100, 2000)).toBe(50)
+    expect(computeCharsPerSecond(0, 1000)).toBe(0)
+    expect(computeCharsPerSecond(100, 0)).toBeUndefined()
+    expect(computeCharsPerSecond(undefined, 1000)).toBeUndefined()
+    expect(runCharsPerSecond(run({ charsPerSecond: 12.3 }))).toBe(12.3)
+    expect(runCharsPerSecond(run({ mode: 'copy', chars: 42, totalMs: 700 }))).toBe(60)
+    expect(runCharsPerSecond(run({ mode: 'translate', chars: 42, totalMs: 700 }))).toBeUndefined()
+  })
+
   it('returns undefined averages for an empty history', () => {
     const summary = summarizeRuns([])
     expect(summary).toMatchObject({ count: 0, okCount: 0, failCount: 0 })
@@ -55,6 +71,39 @@ describe('normalizeStatsRuns', () => {
       ok: true
     }))
     expect(normalizeStatsRuns(many)).toHaveLength(MAX_STORED_RUNS)
+  })
+
+  it('keeps recognition source, fallback reason, and produced-character fields', () => {
+    const result = normalizeStatsRuns([
+      {
+        id: 'ok',
+        at: 10,
+        mode: 'translate',
+        ok: true,
+        ocrSource: 'ocr',
+        ocrFallbackReason: 'mock vision failure',
+        outputChars: 123,
+        charsPerSecond: 45.6
+      },
+      {
+        id: 'bad-source',
+        at: 11,
+        mode: 'translate',
+        ok: true,
+        ocrSource: 'other',
+        ocrFallbackReason: 42,
+        outputChars: '123'
+      }
+    ])
+    expect(result[0]).toMatchObject({
+      ocrSource: 'ocr',
+      ocrFallbackReason: 'mock vision failure',
+      outputChars: 123,
+      charsPerSecond: 45.6
+    })
+    expect(result[1].ocrSource).toBeUndefined()
+    expect(result[1].ocrFallbackReason).toBeUndefined()
+    expect(result[1].outputChars).toBeUndefined()
   })
 
   it('returns an empty array for non-array input', () => {

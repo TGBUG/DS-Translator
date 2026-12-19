@@ -2,12 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AppInfo,
   HomeNotice,
+  RunStats,
   SettingsUpdate,
   SettingsView,
   StatsPayload
 } from '@shared/types'
 import { SOURCE_LANGUAGES, TARGET_LANGUAGES } from '@shared/languages'
-import { formatAccelerator, formatMs, formatTime, modeLabel } from '@shared/format'
+import {
+  clipText,
+  formatAccelerator,
+  formatMs,
+  formatRate,
+  formatTime,
+  modeLabel,
+  ocrSourceLabel
+} from '@shared/format'
+import { computeCharsPerSecond, runCharsPerSecond } from '@shared/stats'
 import {
   AlertCircleIcon,
   CheckCircleIcon,
@@ -61,6 +71,30 @@ function isDirty(draft: Draft, settings: SettingsView): boolean {
     draft.fastOcr !== settings.fastOcr ||
     draft.apiKey.trim().length > 0
   )
+}
+
+function statsRowTitle(run: RunStats): string {
+  const parts: string[] = []
+  if (run.error) parts.push(run.error)
+  if (run.model) parts.push('模型: ' + run.model)
+  if (run.ocrFallbackReason) parts.push('视觉识图回退原因: ' + run.ocrFallbackReason)
+  if (run.chars !== undefined) {
+    parts.push((run.mode === 'translate' ? '原文 ' : '识别 ') + run.chars + ' 字')
+  }
+  if (run.mode === 'translate' && run.outputChars !== undefined) {
+    parts.push('译文 ' + run.outputChars + ' 字')
+  }
+  if (run.chars !== undefined && run.ocrMs !== undefined) {
+    const ocrRate = computeCharsPerSecond(run.chars, run.ocrMs)
+    if (ocrRate !== undefined) parts.push('识图 ' + formatRate(ocrRate) + ' 字/s')
+  }
+  if (run.mode === 'translate' && run.outputChars !== undefined && run.translateMs !== undefined) {
+    const translateRate = computeCharsPerSecond(run.outputChars, run.translateMs)
+    if (translateRate !== undefined) parts.push('翻译输出 ' + formatRate(translateRate) + ' 字/s')
+  }
+  if (run.inputTokens !== undefined) parts.push('输入 ' + run.inputTokens + ' tokens')
+  if (run.outputTokens !== undefined) parts.push('输出 ' + run.outputTokens + ' tokens')
+  return parts.join(' · ')
 }
 
 function Toggle({
@@ -350,6 +384,7 @@ export function HomeView() {
 
   const summary = stats?.summary
   const runs = stats?.runs ?? []
+  const latestFallback = runs.slice(0, 12).find((run) => run.ocrFallbackReason)
 
   return (
     <div className="home-root">
@@ -398,7 +433,7 @@ export function HomeView() {
               </span>
               <span className="quick-text">
                 <span className="quick-title">截图翻译</span>
-                <span className="quick-sub">框选区域，OCR 后流式翻译</span>
+                <span className="quick-sub">框选区域，识图后流式翻译</span>
               </span>
               <kbd className="quick-kbd">
                 {shortcutText(settings.translateHotkey, settings.translateHotkeyEnabled)}
@@ -665,7 +700,7 @@ export function HomeView() {
 
         <section className="card">
           <div className="card-head-row">
-            <h2 className="card-title">耗时统计</h2>
+            <h2 className="card-title">耗时与速度</h2>
             <button
               type="button"
               className="btn ghost small"
@@ -679,7 +714,7 @@ export function HomeView() {
             <>
               <div className="summary-grid">
                 <div className="summary-chip">
-                  <span className="summary-label">平均 OCR</span>
+                  <span className="summary-label">平均识图</span>
                   <span className="summary-value">{formatMs(summary?.avgOcrMs)}</span>
                 </div>
                 <div className="summary-chip">
@@ -695,50 +730,82 @@ export function HomeView() {
                   <span className="summary-value">{formatMs(summary?.avgTotalMs)}</span>
                 </div>
               </div>
+              {latestFallback ? (
+                <div className="stats-fallback-note" title={latestFallback.ocrFallbackReason}>
+                  <AlertCircleIcon size={14} />
+                  <span>
+                    {!latestFallback.ok && !latestFallback.ocrSource
+                      ? '最近有视觉识图回退失败：'
+                      : '最近有视觉识图失败，已回退到 OCR：'}
+                    {clipText(latestFallback.ocrFallbackReason ?? '', 100)}
+                  </span>
+                </div>
+              ) : null}
               <div className="stats-table">
                 <div className="stats-row stats-head">
                   <span>时间</span>
                   <span>模式</span>
-                  <span>OCR</span>
+                  <span title="视觉 / OCR回退 / OCR">识图</span>
                   <span>首字</span>
                   <span>翻译</span>
                   <span>总耗时</span>
+                  <span title="产出字数 ÷ 总耗时">字/s</span>
                 </div>
-                {runs.slice(0, 12).map((run) => (
-                  <div
-                    key={run.id}
-                    className={'stats-row' + (run.ok ? '' : ' has-error')}
-                    title={[
-                      run.error,
-                      run.model ? '模型: ' + run.model : '',
-                      run.inputTokens !== undefined ? '输入 ' + run.inputTokens + ' tokens' : '',
-                      run.outputTokens !== undefined ? '输出 ' + run.outputTokens + ' tokens' : ''
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  >
-                    <span className="stats-time">
-                      <span className={'run-dot ' + (run.ok ? 'ok' : 'bad')} />
-                      {formatTime(run.at)}
-                    </span>
-                    <span className="stats-mode">
-                      <span>{modeLabel(run.mode)}</span>
-                      {run.model ? <span className="stats-model">{run.model}</span> : null}
-                    </span>
-                    <span>{formatMs(run.ocrMs)}</span>
-                    <span>{formatMs(run.firstTokenMs)}</span>
-                    <span>{formatMs(run.translateMs)}</span>
-                    <span>{formatMs(run.totalMs)}</span>
-                  </div>
-                ))}
+                {runs.slice(0, 12).map((run) => {
+                  const engineLabel = ocrSourceLabel(run.ocrSource, run.ocrFallbackReason)
+                  const rate = runCharsPerSecond(run)
+                  const engineTitle = run.ocrFallbackReason
+                    ? (!run.ok && !run.ocrSource
+                        ? 'Flash 视觉识图失败，回退 OCR 也失败：'
+                        : 'Flash 视觉识图失败，已回退 OCR：') + run.ocrFallbackReason
+                    : run.ocrSource === 'vision'
+                      ? 'Flash 视觉识图成功'
+                      : run.ocrSource === 'ocr'
+                        ? '当前使用 OCR 识图'
+                        : undefined
+                  return (
+                    <div
+                      key={run.id}
+                      className={'stats-row' + (run.ok ? '' : ' has-error')}
+                      title={statsRowTitle(run)}
+                    >
+                      <span className="stats-time">
+                        <span className={'run-dot ' + (run.ok ? 'ok' : 'bad')} />
+                        {formatTime(run.at)}
+                      </span>
+                      <span className="stats-mode">
+                        <span>{modeLabel(run.mode)}</span>
+                        {run.model ? <span className="stats-model">{run.model}</span> : null}
+                      </span>
+                      <span className="stats-ocr">
+                        <span>{formatMs(run.ocrMs)}</span>
+                        {engineLabel ? (
+                          <span
+                            className={'engine-chip' + (run.ocrFallbackReason ? ' is-warn' : '')}
+                            title={engineTitle}
+                          >
+                            {run.ocrFallbackReason ? <AlertCircleIcon size={10} /> : null}
+                            {engineLabel}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span>{formatMs(run.firstTokenMs)}</span>
+                      <span>{formatMs(run.translateMs)}</span>
+                      <span>{formatMs(run.totalMs)}</span>
+                      <span>{formatRate(rate)}</span>
+                    </div>
+                  )
+                })}
               </div>
               <span className="field-help">
-                首字 = 从开始翻译到第一段译文出现；总耗时从选完区域开始计算。保留最近 100 次。
+                首字 = 从开始翻译到第一段译文出现；总耗时从选完区域开始计算。字/s = 产出字数 ÷ 总耗时（翻译取译文，复制取识别文字）。
+                <br />
+                识图：视觉 = Flash 视觉识图成功；OCR回退 = 视觉失败后改用 OCR（悬停记录可看原因）；OCR = 未启用视觉。旧记录可能缺少来源或字/s。保留最近 100 次。
               </span>
             </>
           ) : (
             <div className="stats-empty">
-              还没有记录。完成一次截图翻译或截图复制后，这里会出现各阶段耗时。
+              还没有记录。完成一次截图翻译或截图复制后，这里会出现各阶段耗时、识图来源和字/s。
             </div>
           )}
         </section>

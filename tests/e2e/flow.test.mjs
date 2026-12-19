@@ -285,11 +285,14 @@ test('screenshot translation streams blocks, keeps text readable, copies transla
     assert.equal(visual.overlaps, false, 'translation cards must not overlap')
 
     const timingText = await result.locator('.inline-toolbar').innerText()
-    assert.match(timingText, /OCR\s*\d+/)
+    assert.match(timingText, /识图\s*\d+/)
     assert.match(timingText, /首字\s*\d+/)
     assert.match(timingText, /翻译\s*\d+/)
     assert.match(timingText, /总耗时\s*\d+/)
     assert.match(timingText, /文本块\s*2/)
+    const engineChip = result.locator('.inline-toolbar .engine-chip')
+    assert.equal(await engineChip.innerText(), '视觉')
+    assert.match((await engineChip.getAttribute('title')) ?? '', /Flash 视觉识图成功/)
 
     // In-place result: the same selection flips between original and translation.
     await result.getByRole('button', { name: '显示原文' }).click()
@@ -337,6 +340,15 @@ test('screenshot translation streams blocks, keeps text readable, copies transla
     const statsText = await home.locator('.stats-table').innerText()
     assert.match(statsText, /截图翻译/)
     assert.match(statsText, /deepseek-flash/)
+    assert.match(statsText, /识图/)
+    assert.match(statsText, /字\/s/)
+    assert.match(statsText, /视觉/)
+    const statsRow = home.locator('.stats-table .stats-row:not(.stats-head)').first()
+    const statsRowTitle = (await statsRow.getAttribute('title')) ?? ''
+    assert.match(statsRowTitle, /原文 \d+ 字/)
+    assert.match(statsRowTitle, /译文 \d+ 字/)
+    assert.match(statsRowTitle, /翻译输出 \d+\.\d 字\/s/)
+    assert.equal(await home.locator('.stats-fallback-note').count(), 0)
 
     const stats = JSON.parse(fs.readFileSync(statsFile(userData), 'utf8'))
     assert.equal(stats.runs.length, 1)
@@ -349,6 +361,10 @@ test('screenshot translation streams blocks, keeps text readable, copies transla
     assert.ok(run.totalMs >= run.translateMs)
     assert.ok(run.firstTokenMs >= 0)
     assert.ok(run.inputTokens > 0)
+    assert.equal(run.ocrSource, 'vision')
+    assert.equal(run.ocrFallbackReason, undefined)
+    assert.ok(run.outputChars > 0)
+    assert.ok(run.charsPerSecond > 0)
 
     // The default OCR path now asks Flash for layout-aware JSON directly; the
     // slow layout OCR endpoint must not be called unless vision fails.
@@ -550,6 +566,30 @@ test('a failed flash vision request falls back to the layout OCR endpoint', { ti
     assert.equal(fallbackOcr.length, 1)
     assert.equal(fallbackOcr[0].purpose, 'rich_layout_recognition')
     assert.equal(fallbackOcr[0].headers.authorization, 'Bearer sk-test-key')
+
+    const fallbackEngine = overlay.locator('.inline-toolbar .engine-chip')
+    assert.match(await fallbackEngine.innerText(), /^OCR回退/)
+    assert.match(await fallbackEngine.locator('.engine-chip-reason').innerText(), /mock vision failure/)
+    assert.match((await fallbackEngine.getAttribute('title')) ?? '', /mock vision failure/)
+
+    await overlay.keyboard.press('Escape').catch(() => {})
+    await showHomeWindow(app)
+    await home.waitForFunction(
+      () => document.querySelectorAll('.stats-table .stats-row').length >= 2,
+      undefined,
+      { timeout: 8000 }
+    )
+    assert.match(await home.locator('.stats-table').innerText(), /OCR回退/)
+    assert.match(await home.locator('.stats-fallback-note').innerText(), /mock vision failure/)
+    const fallbackRow = home.locator('.stats-table .stats-row:not(.stats-head)').first()
+    assert.match((await fallbackRow.getAttribute('title')) ?? '', /mock vision failure/)
+
+    const stats = JSON.parse(fs.readFileSync(statsFile(userData), 'utf8'))
+    assert.equal(stats.runs.length, 1)
+    assert.equal(stats.runs[0].ocrSource, 'ocr')
+    assert.match(stats.runs[0].ocrFallbackReason, /mock vision failure/)
+    assert.ok(stats.runs[0].outputChars > 0)
+    assert.ok(stats.runs[0].charsPerSecond > 0)
     assert.equal(
       server.state.requests.filter(
         (request) => request.url === '/chat/completions' && !request.vision && request.chat?.stream === true
@@ -649,7 +689,7 @@ test('screenshot copy writes recognized text to the clipboard and shows a toast'
     assert.equal(clipboardText, 'Copied text line one\nCopied text line two')
 
     const { text: toastText } = await waitForToast(app, '已复制')
-    assert.match(toastText, /^已复制 41 字 · OCR \d+(ms|s)$/)
+    assert.match(toastText, /^已复制 41 字 · 视觉 \d+(ms|s)$/)
 
     await home.waitForFunction(
       () => document.querySelectorAll('.stats-table .stats-row').length >= 2,
@@ -658,13 +698,18 @@ test('screenshot copy writes recognized text to the clipboard and shows a toast'
     )
     const statsText = await home.locator('.stats-table').innerText()
     assert.match(statsText, /截图复制/)
+    assert.match(statsText, /视觉/)
 
     const stats = JSON.parse(fs.readFileSync(statsFile(userData), 'utf8'))
     assert.equal(stats.runs.length, 1)
     assert.equal(stats.runs[0].mode, 'copy')
     assert.equal(stats.runs[0].ok, true)
     assert.equal(stats.runs[0].chars, 41)
+    assert.equal(stats.runs[0].outputChars, 41)
+    assert.equal(stats.runs[0].ocrSource, 'vision')
+    assert.equal(stats.runs[0].ocrFallbackReason, undefined)
     assert.ok(stats.runs[0].ocrMs >= 0)
+    assert.ok(stats.runs[0].charsPerSecond > 0)
 
     assert.equal(
       server.state.requests.filter((request) => request.url === '/v1/tools/ocr').length,
@@ -679,6 +724,74 @@ test('screenshot copy writes recognized text to the clipboard and shows a toast'
       ).length,
       0
     )
+  } finally {
+    await cleanup(app, server, userData)
+  }
+})
+
+test('a failed flash vision copy falls back to text OCR and records the reason', { timeout: 90000 }, async () => {
+  const userData = makeUserData()
+  const server = await startMockServer({ visionFailNext: 1, chunkDelayMs: 5 })
+  const { app, home } = await launchApp({ apiBase: server.url, userData })
+  try {
+    await saveApiKeyViaUi(home)
+    await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+    await home.locator('.quick-button').nth(1).click()
+
+    const overlay = await waitForPage(app, (page) => page.url().includes('view=overlay'))
+    await dragOnOverlay(overlay)
+
+    const clipboardText = await waitForClipboard(app, 'Copied text line one\nCopied text line two')
+    assert.equal(clipboardText, 'Copied text line one\nCopied text line two')
+
+    const { text: toastText } = await waitForToast(app, '已复制')
+    assert.match(toastText, /^已复制 41 字 · OCR回退 \d+(ms|s) · 视觉失败：/)
+    assert.match(toastText, /mock vision failure/)
+
+    await home.waitForFunction(
+      () => document.querySelectorAll('.stats-table .stats-row').length >= 2,
+      undefined,
+      { timeout: 8000 }
+    )
+    assert.match(await home.locator('.stats-table').innerText(), /OCR回退/)
+    assert.match(await home.locator('.stats-fallback-note').innerText(), /mock vision failure/)
+    const fallbackRow = home.locator('.stats-table .stats-row:not(.stats-head)').first()
+    assert.match((await fallbackRow.getAttribute('title')) ?? '', /mock vision failure/)
+
+    const stats = JSON.parse(fs.readFileSync(statsFile(userData), 'utf8'))
+    assert.equal(stats.runs.length, 1)
+    assert.equal(stats.runs[0].mode, 'copy')
+    assert.equal(stats.runs[0].ok, true)
+    assert.equal(stats.runs[0].ocrSource, 'ocr')
+    assert.match(stats.runs[0].ocrFallbackReason, /mock vision failure/)
+    assert.equal(stats.runs[0].outputChars, 41)
+    assert.ok(stats.runs[0].charsPerSecond > 0)
+
+    assert.equal(server.state.requests.filter((request) => request.vision === true).length, 1)
+    const ocr = server.state.requests.filter((request) => request.url === '/v1/tools/ocr')
+    assert.equal(ocr.length, 1)
+    assert.equal(ocr[0].purpose, 'text_recognition')
+
+    // Both recognizers can fail; the record must keep the vision failure reason
+    // and the toast must not claim that a successful OCR happened.
+    await showHomeWindow(app)
+    server.state.visionFailNext = 1
+    server.state.ocrFailNext = 1
+    await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+    await home.locator('.quick-button').nth(1).click()
+    const failedOverlay = await waitForPage(app, (page) => page.url().includes('view=overlay'))
+    await dragOnOverlay(failedOverlay)
+    const { text: failedToast } = await waitForToast(app, '截图复制失败')
+    assert.match(failedToast, /视觉识图失败后回退 OCR 也失败/)
+
+    const failedStats = JSON.parse(fs.readFileSync(statsFile(userData), 'utf8'))
+    assert.equal(failedStats.runs.length, 2)
+    assert.equal(failedStats.runs[0].ok, false)
+    assert.equal(failedStats.runs[0].ocrSource, undefined)
+    assert.match(failedStats.runs[0].ocrFallbackReason, /mock vision failure/)
+    assert.match(failedStats.runs[0].error, /OCR service is temporarily unavailable/)
+    assert.equal(failedStats.runs[0].outputChars, undefined)
+    assert.equal(failedStats.runs[0].charsPerSecond, undefined)
   } finally {
     await cleanup(app, server, userData)
   }
@@ -716,11 +829,18 @@ test('a failed OCR can be retried in the same overlay', { timeout: 90000 }, asyn
       server.state.requests.filter((request) => request.url === '/v1/tools/ocr').length,
       2
     )
+    const engineChip = result.locator('.inline-toolbar .engine-chip')
+    assert.equal(await engineChip.innerText(), 'OCR')
+    assert.match((await engineChip.getAttribute('title')) ?? '', /当前使用 OCR 识图/)
 
     const stats = JSON.parse(fs.readFileSync(statsFile(userData), 'utf8'))
     assert.equal(stats.runs.length, 2)
     assert.equal(stats.runs[0].ok, true)
+    assert.equal(stats.runs[0].ocrSource, 'ocr')
+    assert.equal(stats.runs[0].ocrFallbackReason, undefined)
     assert.equal(stats.runs[1].ok, false)
+    assert.equal(stats.runs[1].ocrSource, undefined)
+    assert.equal(stats.runs[1].ocrFallbackReason, undefined)
     assert.match(stats.runs[1].error, /OCR service is temporarily unavailable/)
   } finally {
     await cleanup(app, server, userData)

@@ -20,7 +20,8 @@ Glance 的 Electron + TypeScript 重写版（由 GlanceNext 更名而来）。De
 - **截图复制**（默认 `Ctrl+Shift+C`）：识图后写入剪贴板，底部 toast 给出字数与识图耗时。
 - **识图引擎**：默认用 `deepseek-flash` 直接读图（视觉），通常比 OCR 端点快；返回的 JSON 会校验，结构异常或接口失败时自动回退 DeepSeek OCR 端点。设置里可关闭视觉识图，强制走 OCR。
   - 视觉坐标不是 DeepSeek 的契约；当前通过校验 + 回退保证可用性，但对小字/密集表格仍建议按需关闭视觉识图。
-- **耗时统计**：识图、首字、翻译、总耗时；Home 显示最近记录与平均值，持久化最近 100 次。
+  - 工具栏和 Home 记录会标明实际识图引擎：`视觉`、`OCR回退` 或 `OCR`；发生回退时工具栏会直接显示失败原因，Home 记录会保留该原因并显示提示，复制成功时 toast 也会标出 `OCR回退` 与失败原因。旧记录没有保存来源信息。
+- **耗时与速度**：识图、首字、翻译、总耗时和 **字/s**（产出字数 ÷ 总耗时，翻译取译文、复制取识别文字）；Home 显示最近记录与平均值，持久化最近 100 次。悬停记录可看源文/译文字数、分阶段字/s 和回退原因。
 - **设置**：DeepSeek API Key、模型、Flash 视觉识图、源 / 目标语言、两条全局快捷键（可分别停用并保留绑定）、开机自启。
 - **热键**：支持录制 Windows 键（Win+…）和 macOS Command（⌘）；Windows 系统保留的组合无法被全局热键接管，保存后会明确显示原因。
 - **托盘常驻、单实例**；关闭设置窗口会销毁其渲染进程，应用继续驻留托盘，再从托盘或启动图标打开即可。
@@ -51,8 +52,8 @@ npm install        # 首次会下载 Electron
 npm run dev        # electron-vite 开发模式
 npm run build      # typecheck + electron-vite build（约 1–2 秒）
 npm run typecheck
-npm run test:unit  # 77 个单元测试（vitest）
-npm run test:e2e  # 16 个端到端测试（Playwright + mock DeepSeek，需要图形环境）
+npm run test:unit  # 81 个单元测试（vitest）
+npm run test:e2e  # 17 个端到端测试（Playwright + mock DeepSeek，需要图形环境）
 ```
 
 - 端到端测试在 Windows / macOS 桌面直接运行；Linux 需要 X11 显示（`DISPLAY`），并且当前环境需允许 Electron 运行。测试使用本地 mock HTTP 服务，不需要真实 API Key。

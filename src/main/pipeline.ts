@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto'
 import type {
   BlockTranslation,
   OcrBlock,
+  OcrSource,
   RunStats,
   SessionEvent,
   TranslateSessionSnapshot
 } from '../shared/types'
 import type { StoredSettings } from '../shared/settings'
+import { computeCharsPerSecond } from '../shared/stats'
 import { DeepSeekError, recognizeBlocksForTranslation, translateStream } from './deepseek'
 import type { TranslateResult } from './deepseek'
 
@@ -24,6 +26,8 @@ interface InternalSession {
   status: TranslateSessionSnapshot['status']
   error?: string
   ocrMs?: number
+  ocrSource?: OcrSource
+  ocrFallbackReason?: string
   firstTokenMs?: number
   translateMs?: number
   totalMs?: number
@@ -68,6 +72,8 @@ function snapshot(session: InternalSession): TranslateSessionSnapshot {
     status: session.status,
     error: session.error,
     ocrMs: session.ocrMs,
+    ocrSource: session.ocrSource,
+    ocrFallbackReason: session.ocrFallbackReason,
     firstTokenMs: session.firstTokenMs,
     translateMs: session.translateMs,
     totalMs: session.totalMs,
@@ -151,6 +157,8 @@ export class SessionManager {
     session.status = 'preparing'
     session.error = undefined
     session.ocrMs = undefined
+    session.ocrSource = undefined
+    session.ocrFallbackReason = undefined
     session.firstTokenMs = undefined
     session.translateMs = undefined
     session.totalMs = undefined
@@ -239,10 +247,16 @@ export class SessionManager {
         session.png,
         config,
         signal,
-        settings.fastOcr
+        settings.fastOcr,
+        (reason) => {
+          session.ocrFallbackReason = reason
+          emit({ sessionId: session.id, type: 'ocr-fallback', reason })
+        }
       )
       if (signal.aborted) return
       session.ocrMs = Date.now() - ocrStartedAt
+      session.ocrSource = recognition.source
+      if (recognition.fallbackReason) session.ocrFallbackReason = recognition.fallbackReason
       const blocks = recognition.blocks
 
       session.blocks = blocks
@@ -252,6 +266,8 @@ export class SessionManager {
         type: 'ocr-done',
         blocks,
         ocrMs: session.ocrMs,
+        source: recognition.source,
+        fallbackReason: session.ocrFallbackReason,
         imageWidth: session.width,
         imageHeight: session.height
       })
@@ -414,9 +430,11 @@ export class SessionManager {
     const states = [...session.translations.values()]
     let inputTokens: number | undefined
     let outputTokens: number | undefined
+    let outputChars = 0
     for (const state of states) {
       if (state.inputTokens !== undefined) inputTokens = (inputTokens ?? 0) + state.inputTokens
       if (state.outputTokens !== undefined) outputTokens = (outputTokens ?? 0) + state.outputTokens
+      outputChars += state.text.length
     }
     let error = fatalError
     if (!error && session.failed > 0) {
@@ -437,12 +455,16 @@ export class SessionManager {
       mode: 'translate',
       ok,
       ocrMs: session.ocrMs,
+      ocrSource: session.ocrSource,
+      ocrFallbackReason: session.ocrFallbackReason,
       firstTokenMs: session.firstTokenMs,
       translateMs: session.translateMs,
       totalMs: session.totalMs,
       blocks: session.blocks.length,
       failed: session.failed,
       chars: session.blocks.reduce((sum, block) => sum + block.text.length, 0),
+      outputChars,
+      charsPerSecond: outputChars > 0 ? computeCharsPerSecond(outputChars, session.totalMs) : undefined,
       imageWidth: session.width,
       imageHeight: session.height,
       model: session.settings.model,

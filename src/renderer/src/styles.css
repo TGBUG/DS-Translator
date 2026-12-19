@@ -710,7 +710,7 @@ button {
 
 .stats-row {
   display: grid;
-  grid-template-columns: 86px 62px 1fr 1fr 1fr 1fr;
+  grid-template-columns: 86px 60px repeat(5, minmax(0, 1fr));
   gap: 4px;
   align-items: center;
   padding: 6px 10px;
@@ -765,6 +765,76 @@ button {
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.stats-ocr {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.engine-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.engine-chip.is-warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
+.engine-chip svg {
+  flex: none;
+}
+
+.stats-row .engine-chip {
+  max-width: 100%;
+  gap: 2px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.stats-row .engine-chip svg {
+  width: 8px;
+  height: 8px;
+}
+
+.stats-fallback-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
+  border-radius: 8px;
+}
+
+.stats-fallback-note > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.stats-fallback-note > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .run-dot {
@@ -1462,6 +1532,33 @@ button {
   pointer-events: auto;
   user-select: none;
   backdrop-filter: blur(10px);
+}
+
+.inline-toolbar .engine-chip {
+  color: #cbd6e7;
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.inline-toolbar .engine-chip.is-warn {
+  color: #ffd283;
+  border-color: rgba(255, 210, 131, 0.35);
+  background: rgba(255, 210, 131, 0.12);
+}
+
+.inline-toolbar .engine-chip-detail {
+  max-width: min(640px, calc(100vw - 64px));
+  padding: 1px 6px;
+}
+
+.engine-chip-reason {
+  min-width: 0;
+  max-width: 36vw;
+  overflow: hidden;
+  font-weight: 450;
+  opacity: 0.85;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .inline-toolbar .stage-pill {

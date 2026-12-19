@@ -7,6 +7,31 @@ function average(values: number[]): number | undefined {
   return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length)
 }
 
+/** Characters per second, rounded to one decimal for display/storage. */
+export function computeCharsPerSecond(
+  chars: number | undefined,
+  ms: number | undefined
+): number | undefined {
+  if (
+    chars === undefined ||
+    ms === undefined ||
+    !Number.isFinite(chars) ||
+    !Number.isFinite(ms) ||
+    chars < 0 ||
+    ms <= 0
+  ) {
+    return undefined
+  }
+  return Math.round((chars / ms) * 1000 * 10) / 10
+}
+
+/** New records store this directly; legacy copy records can still be derived. */
+export function runCharsPerSecond(run: RunStats): number | undefined {
+  if (typeof run.charsPerSecond === 'number') return run.charsPerSecond
+  if (run.mode === 'copy') return computeCharsPerSecond(run.chars, run.totalMs)
+  return undefined
+}
+
 export function summarizeRuns(runs: RunStats[]): StatsSummary {
   const translateRuns = runs.filter((run) => run.mode === 'translate')
   const copyRuns = runs.filter((run) => run.mode === 'copy')
@@ -51,6 +76,8 @@ export function normalizeStatsRuns(raw: unknown): RunStats[] {
       'blocks',
       'failed',
       'chars',
+      'outputChars',
+      'charsPerSecond',
       'imageWidth',
       'imageHeight',
       'inputTokens',
@@ -64,6 +91,8 @@ export function normalizeStatsRuns(raw: unknown): RunStats[] {
     }
     if (typeof run.model === 'string') normalized.model = run.model
     if (typeof run.error === 'string') normalized.error = run.error
+    if (run.ocrSource === 'vision' || run.ocrSource === 'ocr') normalized.ocrSource = run.ocrSource
+    if (typeof run.ocrFallbackReason === 'string') normalized.ocrFallbackReason = run.ocrFallbackReason
     runs.push(normalized)
   }
   return runs.slice(0, MAX_STORED_RUNS)

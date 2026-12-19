@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TranslateSessionSnapshot } from '@shared/types'
-import { formatMs } from '@shared/format'
+import { clipText, formatMs, ocrSourceLabel } from '@shared/format'
 import { FONT_SCALE_BASE, FONT_SIZE_FLOOR } from '@shared/layout'
 import {
   AlertCircleIcon,
@@ -85,6 +85,18 @@ export function InlineTranslation({
     event.stopPropagation()
   }
 
+  const engineLabel = ocrSourceLabel(view.ocrSource, view.ocrFallbackReason)
+  const fallbackFailed = Boolean(view.ocrFallbackReason) && view.status === 'error' && !view.ocrSource
+  const engineTitle = view.ocrFallbackReason
+    ? (fallbackFailed
+        ? 'Flash 视觉识图失败，回退 OCR 也失败：'
+        : 'Flash 视觉识图失败，已回退到 OCR：') + view.ocrFallbackReason
+    : view.ocrSource === 'vision'
+      ? 'Flash 视觉识图成功'
+      : view.ocrSource === 'ocr'
+        ? '当前使用 OCR 识图'
+        : undefined
+
   const stageIcon = view.busy ? (
     <SpinnerIcon size={13} />
   ) : view.status === 'done' && view.failed === 0 && view.truncatedCount === 0 ? (
@@ -119,8 +131,19 @@ export function InlineTranslation({
           ) : null}
         </span>
         <span className="timing-chip">
-          OCR <b>{formatMs(view.ocrMs)}</b>
+          识图 <b>{formatMs(view.ocrMs)}</b>
         </span>
+        {view.ocrFallbackReason ? (
+          <span className="engine-chip is-warn engine-chip-detail" title={engineTitle}>
+            <AlertCircleIcon size={10} />
+            <span>{fallbackFailed ? 'OCR回退失败' : 'OCR回退'}</span>
+            <span className="engine-chip-reason">{clipText(view.ocrFallbackReason, 80)}</span>
+          </span>
+        ) : engineLabel ? (
+          <span className="engine-chip" title={engineTitle}>
+            {engineLabel}
+          </span>
+        ) : null}
         <span className="timing-chip">
           首字 <b>{formatMs(view.firstTokenMs)}</b>
         </span>
