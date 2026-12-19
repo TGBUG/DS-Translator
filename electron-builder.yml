@@ -1,0 +1,61 @@
+appId: com.tgbug.dstranslator
+productName: DS-Translator
+directories:
+  buildResources: build
+  output: dist
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!tests/*'
+  - '!scripts/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,vitest.config.mts}'
+  - '!{.env,.env.*,.npmrc,package-lock.json,README.md}'
+  - '!docs/*'
+  - '!dist/*'
+  - '!core'
+  - '!core.*'
+asarUnpack:
+  - resources/**
+win:
+  executableName: DS-Translator
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  artifactName: DS-Translator-${version}-setup.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  installerLanguages:
+    - zh_CN
+    - en_US
+  language: '2052'
+portable:
+  artifactName: DS-Translator-${version}-portable.${ext}
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.png
+  target:
+    - dmg
+linux:
+  target:
+    - AppImage
+    - deb
+  maintainer: TGBUG
+  category: Utility
+  icon: build/icon.png
+  syncDesktopName: true
+appImage:
+  artifactName: DS-Translator-${version}-${arch}.${ext}
+deb:
+  artifactName: DS-Translator_${version}_${arch}.${ext}
+publish: null
+npmRebuild: false

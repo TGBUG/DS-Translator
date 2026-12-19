@@ -1,0 +1,12 @@
+node_modules/
+out/
+dist/
+tmp/
+*.log
+.DS_Store
+tests/artifacts/
+.env
+.env.*
+!.env.example
+core
+core.*

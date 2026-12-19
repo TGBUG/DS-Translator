@@ -1,0 +1,51 @@
+{
+  "name": "ds-translator",
+  "version": "0.1.0",
+  "description": "截图翻译与截图复制，仅此而已。",
+  "main": "./out/main/index.js",
+  "author": "TGBUG",
+  "homepage": "https://github.com/TGBUG/DS-Translator",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TGBUG/DS-Translator.git"
+  },
+  "desktopName": "DS-Translator",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "build": "npm run typecheck && electron-vite build",
+    "test:unit": "vitest run",
+    "test:e2e": "npm run build && node --test tests/e2e/*.test.mjs",
+    "test": "npm run test:unit && npm run test:e2e",
+    "icon:generate": "node scripts/generate-icons.mjs",
+    "build:unpack": "npm run build && electron-builder --dir",
+    "build:win": "npm run build && electron-builder --win",
+    "build:win:dir": "npm run build && electron-builder --win --dir",
+    "build:linux": "npm run build && electron-builder --linux"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "electron": "^44.7.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "playwright-core": "^1.66.0",
+    "png-to-ico": "^3.0.2",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "sharp": "^0.35.6",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.4",
+    "vitest": "^5.1.2"
+  }
+}
